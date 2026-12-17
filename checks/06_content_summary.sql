@@ -1,6 +1,10 @@
--- 06. Compare content, not only history.
--- Run the SAME query on both sides, at the SAME logical point
--- (same gtid_executed on both, writes suspended), per key range.
+-- 06. Compare content, not only history. The summary is triage.
+-- Run the SAME query on both sides, at the SAME logical cut of the compared
+-- scope: application writes to these tables suspended, both sides having
+-- applied the same transactions for them, the seed reconciled, and any extra
+-- GTIDs on either side explained. The global gtid_executed does not have to be
+-- identical (the relay and the target have their own history); what must match
+-- is the cut for the tables you compare.
 -- Avoid CHECKSUM TABLE across versions: its value depends on the row format.
 
 SET SESSION time_zone = '+00:00';   -- temporal values rendered the same way on both sides
