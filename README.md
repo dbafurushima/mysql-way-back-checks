@@ -32,6 +32,24 @@ REPLICATE_IGNORE_TABLE  lab.audit  2
 
 Same `gtid_executed`, different data. A filtered transaction keeps its GTID (it is recorded as an empty transaction), so every GTID-based check says "in sync".
 
+## Through a relay: same GTID, different balance
+
+```bash
+./lab/run_relay_lab.sh 8.4     # or 8.0, about three minutes
+```
+
+Source → relay → target, three throwaway containers per case. Item 7 starts at 20 and a sale takes 3. Before the sale, the relay alone is nudged outside the binlog:
+
+```
+control   | GTID covered: relay 1, target 1 | balance source 17, relay 17, target 17 | channel errors: 0
+relay19   | GTID covered: relay 1, target 1 | balance source 17, relay 17, target 17 | channel errors: 0
+relay17   | GTID covered: relay 1, target 1 | balance source 17, relay 17, target 20 | channel errors: 0
+```
+
+With the relay already at 17, the update changes nothing there, so the relay logs the GTID without a row event. The target receives the GTID, keeps 20, and every channel stays healthy.
+
+Both labs use unique container and network names per run, remove only what they created, and stop with an error if `WAIT_FOR_EXECUTED_GTID_SET` times out.
+
 ## The checks
 
 | File | Question it answers | Run on |
@@ -46,8 +64,8 @@ Same `gtid_executed`, different data. A filtered transaction keeps its GTID (it 
 ## Rules of thumb behind them
 
 1. A binlog file/position belongs to the server that wrote it. Translate between hops with GTIDs; never copy coordinates.
-2. No GTID may be born on a relay. Local maintenance with `sql_log_bin = 0`, `super_read_only = ON`, alert on the relay's own UUID.
-3. Filters are part of the contract. List them, watch `COUNTER`, and never assume "same GTIDs" means "same rows".
+2. No GTID may be born on a relay. Prepare accounts and time zone tables before turning on `super_read_only` (it blocks `CREATE USER` even with `sql_log_bin = 0`). Later maintenance: a short window with `super_read_only = OFF` (`read_only` stays on) and `sql_log_bin = 0`, then turn it back on. Alert on the relay's own UUID.
+3. Filters are part of the contract. List them, watch `COUNTER` (rule usage, not discards), and never assume "same GTIDs" means "same rows".
 4. Ask the right rollback question: `GTID_SUBTRACT(GTID_SUBTRACT(new_now, new_at_cutover), old_primary)`.
 5. Every wait has a timeout. Every proof has a marker.
 
